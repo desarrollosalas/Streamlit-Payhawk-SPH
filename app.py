@@ -14,55 +14,69 @@ CABEZALES_PRINEX = [
 ]
 
 def procesar_datos(df_payhawk, df_prinex):
+
     df_payhawk.columns = df_payhawk.columns.str.strip()
     df_prinex.columns = df_prinex.columns.str.strip()
-    
+
     # -------------------------
     # LIMPIEZA INICIAL DE FILAS
     # -------------------------
     st.write("0. Eliminando filas vacías según reglas...")
-    
+
     # Filas con CUENTA vacía
     filas_cuenta_vacia = df_payhawk['CUENTA'].isna() | (df_payhawk['CUENTA'] == '')
     num_cuenta_vacia = filas_cuenta_vacia.sum()
     df_payhawk = df_payhawk[~filas_cuenta_vacia]
-    
+
     # Filas donde CODIGO SOCIEDAD, EJERCICIO y DIARIO estén todas vacías
     columnas_check = ['CODIGO SOCIEDAD', 'EJERCICIO', 'DIARIO']
     columnas_check_existentes = [col for col in columnas_check if col in df_payhawk.columns]
+
     if columnas_check_existentes:
         filas_todas_vacias = df_payhawk[columnas_check_existentes].isnull().all(axis=1)
         num_todas_vacias = filas_todas_vacias.sum()
         df_payhawk = df_payhawk[~filas_todas_vacias]
     else:
         num_todas_vacias = 0
-    
+
     filas_restantes = len(df_payhawk)
-    
+
     st.info(f"Filas eliminadas por CUENTA vacía: {num_cuenta_vacia}")
     st.info(f"Filas eliminadas por CODIGO SOCIEDAD, EJERCICIO y DIARIO vacíos: {num_todas_vacias}")
     st.info(f"Filas restantes después de limpieza inicial: {filas_restantes}")
-    
+
     # -------------------------
     # VALIDACIÓN
     # -------------------------
     st.write("1. Validando archivo Payhawk...")
+
     if 'CODIGO SOCIEDAD' not in df_payhawk.columns:
         raise ValueError("El archivo PAYHAWK no es correcto. No se encontró la columna 'CODIGO SOCIEDAD'.")
-    st.write("✅ Archivo validado correctamente.")
     
+    st.write("✅ Archivo validado correctamente.")
+
     # -------------------------
     # PROCESAMIENTO
     # -------------------------
     st.write("2. Procesando y enriqueciendo datos de PAYHAWK...")
-    
-    # --- CORRECCIÓN FECHA ASIENTO ---
-    if 'FECHA ASIENTO' in df_payhawk.columns:
-        fechas = pd.to_datetime(df_payhawk['FECHA ASIENTO'], errors='coerce')
-        fechas_fallback = df_payhawk['FECHA ASIENTO'].astype(str)
-        df_payhawk['FECHA ASIENTO'] = fechas.dt.strftime('%d/%m/%Y')
-        df_payhawk['FECHA ASIENTO'] = df_payhawk['FECHA ASIENTO'].fillna(fechas_fallback)
-    
+
+    # --- CORRECCIÓN FECHAS (dd/mm/yyyy con dayfirst=True) ---
+    for fecha_col in ['FECHA ASIENTO', 'FECHA LIQUIDACION']:
+        if fecha_col in df_payhawk.columns:
+
+            fechas = pd.to_datetime(
+                df_payhawk[fecha_col],
+                errors='coerce',
+                dayfirst=True  # IMPORTANTE → interpreta dd-mm-yyyy correctamente
+            )
+
+            # fallback por si algún valor no convierte
+            fallback = df_payhawk[fecha_col].astype(str)
+
+            # convertir SIEMPRE a dd/mm/yyyy
+            df_payhawk[fecha_col] = fechas.dt.strftime('%d/%m/%Y')
+            df_payhawk[fecha_col] = df_payhawk[fecha_col].fillna(fallback)
+
     # Procesar CUENTA y SUBCUENTA
     if 'CUENTA' in df_payhawk.columns:
         split_data = df_payhawk['CUENTA'].astype(str).str.split('-', n=1, expand=True)
@@ -73,79 +87,99 @@ def procesar_datos(df_payhawk, df_prinex):
         else:
             pos_cuenta = df_payhawk.columns.get_loc('CUENTA')
             df_payhawk.insert(pos_cuenta + 1, 'SUBCUENTA', subcuenta_data)
-    
+
     # Numerar documentos
     num_filas = len(df_payhawk)
     if num_filas > 0:
         contador = np.repeat(np.arange(1, (num_filas // 2) + 2), 2)[:num_filas]
         df_payhawk['NUM DOCUMENTO'] = contador
-    
+
     columna_g_nombre = df_payhawk.columns[6]
     df_payhawk[columna_g_nombre] = df_payhawk[columna_g_nombre].astype(str).str.split('-', n=1, expand=True)[0]
-    
+
     st.write("✅ Procesamiento completado.")
-    
+
     # -------------------------
     # GENERACIÓN DE PLANTILLAS
     # -------------------------
     st.write("3. Generando plantilla PRINEX principal...")
+
     df_prinex_final = pd.DataFrame(columns=df_prinex.columns, index=range(len(df_payhawk)))
-    
+
     # Asignar columnas principales
     columnas_fuente = df_payhawk.columns[:13]
     columnas_destino = df_prinex_final.columns[:13]
     df_prinex_final[columnas_destino] = df_payhawk[columnas_fuente].values
-    
-    # ASEGURAR QUE FECHA ASIENTO NO TENGA VACÍOS
-    if 'FECHA ASIENTO' in df_prinex_final.columns and 'FECHA ASIENTO' in df_payhawk.columns:
-        df_prinex_final['FECHA ASIENTO'] = df_payhawk['FECHA ASIENTO'].values
-    
-    df_prinex_final['FECHA VALOR'] = ""  # columna FECHA VALOR vacía
-    
-    # Asegurar que la columna 'CÓDIGO REPARTO' exista
+
+    # **FECHA ASIENTO = FECHA LIQUIDACION**
+    if 'FECHA LIQUIDACION' in df_payhawk.columns:
+        df_prinex_final['FECHA ASIENTO'] = df_payhawk['FECHA LIQUIDACION'].values
+
+    df_prinex_final['FECHA VALOR'] = ""
+
+    # asegurar existencia de CÓDIGO REPARTO
     if 'CÓDIGO REPARTO' not in df_prinex_final.columns:
         df_prinex_final['CÓDIGO REPARTO'] = ""
-    
-    # --- CONVERTIR COLUMNAS A STRING PARA EVITAR .0 ---
+
+    # convertir columnas críticas a string
     for col in ['CODIGO SOCIEDAD', 'EJERCICIO', 'DIARIO', 'NUM LINEA']:
         if col in df_prinex_final.columns:
-            df_prinex_final[col] = df_prinex_final[col].apply(lambda x: str(int(x)) if pd.notnull(x) and str(x).replace('.0','').isdigit() else str(x))
-    
+            df_prinex_final[col] = df_prinex_final[col].apply(
+                lambda x: str(int(x)) if pd.notnull(x) and str(x).replace('.0','').isdigit() else str(x)
+            )
+
     st.write("✅ Plantilla PRINEX generada.")
-    
+
     # -------------------------
     # PLANTILLA CENTRO DE COSTE
     # -------------------------
     st.write("4. Generando plantilla de Centro de Coste...")
+
     df_cc = df_prinex_final.copy()
-    
-    # Asignar CENTRO DE COSTE directamente desde Payhawk
+
+    # Asignar CENTRO DE COSTE desde payhawk
     df_cc['CENTRO DE COSTE'] = df_payhawk['CENTRO DE COSTE'].values
 
-    # Asegurarse de que filas duplicadas tengan el mismo centro de coste
+    # Duplicados → mismo centro de coste
     for num_doc in df_cc['NUM DOCUMENTO'].unique():
         mask = df_cc['NUM DOCUMENTO'] == num_doc
-        centro_val = df_cc.loc[mask, 'CENTRO DE COSTE'].iloc[0]  # siempre existe
+        centro_val = df_cc.loc[mask, 'CENTRO DE COSTE'].iloc[0]
         df_cc.loc[mask, 'CENTRO DE COSTE'] = centro_val
-    
-    mapa_renombre = {'DIARIO':'CODIGO DIARIO','NUM DOCUMENTO':'NUMERO DOCUMENTO','NUM LINEA':'NÚMERO LINEA'}
+
+    mapa_renombre = {
+        'DIARIO': 'CODIGO DIARIO',
+        'NUM DOCUMENTO': 'NUMERO DOCUMENTO',
+        'NUM LINEA': 'NÚMERO LINEA'
+    }
     df_cc = df_cc.rename(columns=mapa_renombre)
-    
-    columnas_cc = ['CODIGO SOCIEDAD', 'EJERCICIO', 'CODIGO DIARIO','NUMERO DOCUMENTO','NÚMERO LINEA',
-                   'CENTRO DE COSTE','IMPORTE','MONEDA']
-    
+
+    columnas_cc = [
+        'CODIGO SOCIEDAD', 'EJERCICIO', 'CODIGO DIARIO',
+        'NUMERO DOCUMENTO', 'NÚMERO LINEA', 'CENTRO DE COSTE',
+        'IMPORTE', 'MONEDA'
+    ]
+
     df_cc = df_cc[columnas_cc]
-    
-    # Convertir columnas críticas a string para evitar .0
+
+    # conversiones a string
     for col in ['CODIGO SOCIEDAD', 'EJERCICIO', 'CODIGO DIARIO', 'NÚMERO LINEA']:
         if col in df_cc.columns:
-            df_cc[col] = df_cc[col].apply(lambda x: str(int(x)) if pd.notnull(x) and str(x).replace('.0','').isdigit() else str(x))
-    
+            df_cc[col] = df_cc[col].apply(
+                lambda x: str(int(x)) if pd.notnull(x) and str(x).replace('.0','').isdigit() else str(x)
+            )
+
+    # sustituir CENTRO DE COSTE por SP999 cuando NÚMERO LINEA = "2"
+    if 'NÚMERO LINEA' in df_cc.columns:
+        df_cc.loc[df_cc['NÚMERO LINEA'] == '2', 'CENTRO DE COSTE'] = 'SP999'
+
     st.write("✅ Plantilla Centro de Coste generada.")
     return df_prinex_final, df_cc
 
+
+
 def convertir_df_a_csv(df):
     return df.to_csv(index=False, sep=';', encoding='utf-8-sig').encode('utf-8-sig')
+
 
 # -------------------------
 # CONFIGURACIÓN DE PÁGINA
@@ -171,42 +205,55 @@ st.header("1. Cargar Archivo Payhawk")
 archivo_payhawk = st.file_uploader("Selecciona el archivo de Payhawk (.xlsx)", type=['xlsx'], key="payhawk")
 
 st.divider()
+
+# -------------------------
+# GENERAR PLANTILLAS
+# -------------------------
 st.header("2. Generar las Plantillas")
+
 if st.button("✨ Generar Plantillas", type="primary"):
+
     if archivo_payhawk is not None:
         try:
             tiempo_inicio = time.time()
+
             df_payhawk = pd.read_excel(archivo_payhawk, engine='openpyxl')
             df_prinex = pd.DataFrame(columns=CABEZALES_PRINEX)
-            
-            with st.spinner('Procesando datos...'):
+
+            with st.spinner("Procesando datos..."):
                 df_final_prinex, df_final_cc = procesar_datos(df_payhawk, df_prinex)
-            
+
             tiempo_fin = time.time()
             st.success(f"¡Proceso completado en {tiempo_fin - tiempo_inicio:.2f} segundos!")
-            
+
             st.session_state.csv_prinex = convertir_df_a_csv(df_final_prinex)
             st.session_state.csv_cc = convertir_df_a_csv(df_final_cc)
             st.session_state.df_prinex_head = df_final_prinex.head()
             st.session_state.df_cc_head = df_final_cc.head()
             st.session_state.procesado = True
+
         except Exception as e:
             st.error(f"Error: {e}")
             st.session_state.procesado = False
+
     else:
         st.warning("⚠️ Debes cargar el archivo Payhawk antes de generar las plantillas.")
+
 
 # -------------------------
 # BOTONES DE DESCARGA
 # -------------------------
 if st.session_state.procesado:
+
     st.subheader("Descargar Archivos para Prinex")
+
     st.download_button(
         label="📥 Descargar Plantilla Diario Prinex (.csv)",
         data=st.session_state.csv_prinex,
         file_name="plantilla_diario_prinex.csv",
         mime="text/csv"
     )
+
     st.download_button(
         label="📥 Descargar Centro de Coste (.csv)",
         data=st.session_state.csv_cc,
@@ -214,11 +261,14 @@ if st.session_state.procesado:
         mime="text/csv"
     )
 
+
 # -------------------------
-# Mostrar tablas
+# MOSTRAR TABLAS
 # -------------------------
 if st.session_state.procesado:
+
     with st.expander("Plantilla Principal"):
         st.dataframe(st.session_state.df_prinex_head)
+
     with st.expander("Plantilla Centro de Coste"):
         st.dataframe(st.session_state.df_cc_head)
