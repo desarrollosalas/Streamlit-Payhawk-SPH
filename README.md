@@ -18,6 +18,12 @@ La aplicación se usa para dos empresas del grupo, que tratan el centro de coste
 | **Salas Plushabit** | Valor que trae Payhawk en la columna `CENTRO DE COSTE` (p. ej. `DESP15`). Si viene vacío, se queda vacío. | `SP999` |
 | **Salas Support** | Siempre `DESP11`, en **todas** las líneas 1, aunque Payhawk lo traiga vacío o con otro valor. | `SP999` |
 
+### Alcance: solución temporal
+
+Esta aplicación es una **solución puente**. A propósito, **no se va a construir un motor genérico de reglas** (configuración de empresas o centros de coste desde base de datos, reglas parametrizables, etc.): cuando **Business Central** esté operativo, este proceso se migrará allí.
+
+Por eso las reglas de cada empresa están escritas directamente en el código, como constantes en [app.py](app.py). Así la herramienta sigue siendo simple y fácil de mantener mientras se usa. Los cambios futuros deberían ser mínimos y limitarse a lo imprescindible hasta la migración.
+
 ## Uso
 
 1. Abre la aplicación (ver [Ejecución](#ejecución)).
