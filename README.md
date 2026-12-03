@@ -5,6 +5,8 @@ Aplicación web hecha con [Streamlit](https://streamlit.io/) que convierte el Ex
 1. `plantilla_diario_prinex.csv`: los apuntes del diario contable.
 2. `plantilla_centro_coste.csv`: el reparto de cada apunte por centro de coste.
 
+Link para verlo: https://app-payhawk-desarrollosalas.streamlit.app
+
 ## Contexto
 
 Payhawk es la herramienta de gestión de gastos y tarjetas corporativas. Cada gasto se exporta como **dos líneas contables** (cargo y abono). Prinex, el ERP contable, no acepta ese Excel tal cual: necesita un formato concreto de columnas, fechas `dd/mm/aaaa`, la cuenta separada de la subcuenta, números de documento correlativos y un fichero aparte con los centros de coste.
