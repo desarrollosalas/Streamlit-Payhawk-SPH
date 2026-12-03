@@ -13,7 +13,16 @@ CABEZALES_PRINEX = [
     "MÉTODO REPARTO", "CÓDIGO REPARTO"
 ]
 
-def procesar_datos(df_payhawk, df_prinex):
+# EMPRESAS DISPONIBLES
+EMPRESA_PLUSHABIT = "Salas Plushabit"
+EMPRESA_SUPPORT = "Salas Support"
+EMPRESAS = [EMPRESA_PLUSHABIT, EMPRESA_SUPPORT]
+
+# CENTROS DE COSTE FIJOS
+CENTRO_COSTE_SUPPORT = "DESP11"   # Línea 1 de cada documento en Salas Support
+CENTRO_COSTE_CONTRAPARTIDA = "SP999"  # Línea 2 de cada documento (ambas empresas)
+
+def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
 
     df_payhawk.columns = df_payhawk.columns.str.strip()
     df_prinex.columns = df_prinex.columns.str.strip()
@@ -170,7 +179,14 @@ def procesar_datos(df_payhawk, df_prinex):
 
     # sustituir CENTRO DE COSTE por SP999 cuando NÚMERO LINEA = "2"
     if 'NÚMERO LINEA' in df_cc.columns:
-        df_cc.loc[df_cc['NÚMERO LINEA'] == '2', 'CENTRO DE COSTE'] = 'SP999'
+        es_linea_2 = df_cc['NÚMERO LINEA'] == '2'
+
+        # Salas Support → todas las líneas que no son la 2 llevan DESP11
+        if empresa == EMPRESA_SUPPORT:
+            df_cc.loc[~es_linea_2, 'CENTRO DE COSTE'] = CENTRO_COSTE_SUPPORT
+            st.info(f"Empresa {EMPRESA_SUPPORT}: CENTRO DE COSTE = {CENTRO_COSTE_SUPPORT} en {(~es_linea_2).sum()} filas.")
+
+        df_cc.loc[es_linea_2, 'CENTRO DE COSTE'] = CENTRO_COSTE_CONTRAPARTIDA
 
     st.write("✅ Plantilla Centro de Coste generada.")
     return df_prinex_final, df_cc
@@ -199,9 +215,23 @@ if 'procesado' not in st.session_state:
     st.session_state.df_cc_head = None
 
 # -------------------------
+# SELECCIÓN DE EMPRESA
+# -------------------------
+st.header("1. Seleccionar Empresa")
+empresa = st.radio(
+    "¿De qué empresa es el archivo de Payhawk?",
+    EMPRESAS,
+    horizontal=True,
+    key="empresa",
+    on_change=lambda: st.session_state.update(procesado=False),
+)
+
+st.divider()
+
+# -------------------------
 # CARGA DE ARCHIVO PAYHAWK
 # -------------------------
-st.header("1. Cargar Archivo Payhawk")
+st.header("2. Cargar Archivo Payhawk")
 archivo_payhawk = st.file_uploader("Selecciona el archivo de Payhawk (.xlsx)", type=['xlsx'], key="payhawk")
 
 st.divider()
@@ -209,7 +239,7 @@ st.divider()
 # -------------------------
 # GENERAR PLANTILLAS
 # -------------------------
-st.header("2. Generar las Plantillas")
+st.header("3. Generar las Plantillas")
 
 if st.button("✨ Generar Plantillas", type="primary"):
 
@@ -221,7 +251,7 @@ if st.button("✨ Generar Plantillas", type="primary"):
             df_prinex = pd.DataFrame(columns=CABEZALES_PRINEX)
 
             with st.spinner("Procesando datos..."):
-                df_final_prinex, df_final_cc = procesar_datos(df_payhawk, df_prinex)
+                df_final_prinex, df_final_cc = procesar_datos(df_payhawk, df_prinex, empresa)
 
             tiempo_fin = time.time()
             st.success(f"¡Proceso completado en {tiempo_fin - tiempo_inicio:.2f} segundos!")
@@ -245,7 +275,7 @@ if st.button("✨ Generar Plantillas", type="primary"):
 # -------------------------
 if st.session_state.procesado:
 
-    st.subheader("Descargar Archivos para Prinex")
+    st.subheader(f"Descargar Archivos para Prinex ({st.session_state.empresa})")
 
     st.download_button(
         label="📥 Descargar Plantilla Diario Prinex (.csv)",
