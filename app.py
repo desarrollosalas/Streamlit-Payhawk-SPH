@@ -16,11 +16,39 @@ CABEZALES_PRINEX = [
 # EMPRESAS DISPONIBLES
 EMPRESA_PLUSHABIT = "Salas Plushabit"
 EMPRESA_SUPPORT = "Salas Support"
-EMPRESAS = [EMPRESA_PLUSHABIT, EMPRESA_SUPPORT]
+EMPRESA_FUNDACIO = "Fundació Privada Nou Lloc"
+EMPRESAS = [EMPRESA_PLUSHABIT, EMPRESA_SUPPORT, EMPRESA_FUNDACIO]
 
 # CENTROS DE COSTE FIJOS
 CENTRO_COSTE_SUPPORT = "DESP11"   # Línea 1 de cada documento en Salas Support
-CENTRO_COSTE_CONTRAPARTIDA = "SP999"  # Línea 2 de cada documento (ambas empresas)
+CENTRO_COSTE_FUNDACIO = "DESP16"  # Línea 1 de cada documento en Fundació (por defecto)
+CENTRO_COSTE_FUNDACIO_EXCEPCION = "DESP22"  # Línea 1 en Fundació para las personas de la lista
+# IDs de Payhawk de las personas de Fundació con DESP22 (el nombre es solo informativo)
+PERSONAS_EXCEPCION_FUNDACIO = {
+    "736478d2-9051-7053-5721-2790a373d9d6": "Jordi Purra Clara",
+    "53843822-30f1-7044-f920-1de6f1c5cb1d": "Lydia Granados Gómez",
+}
+COLUMNA_PERSONA = "ID EMPLEADO"   # Columna del Excel de Payhawk con el ID de la persona
+CENTRO_COSTE_CONTRAPARTIDA = "SP999"  # Línea 2 de cada documento (todas las empresas)
+
+# CUENTAS FIJAS DE FUNDACIÓ SEGÚN EL SIGNO: (CUENTA, SUBCUENTA)
+CUENTAS_FUNDACIO = {
+    "D": ("6292", "0000100"),  # Debe
+    "H": ("5720", "0000500"),  # Haber
+}
+
+# FORMATO DE LAS FECHAS EN EL EXCEL DE PAYHAWK
+FORMATOS_FECHA_PAYHAWK = {
+    "FECHA ASIENTO": "%m/%d/%Y",      # p. ej. 11/16/2026 (mes/día/año)
+    "FECHA LIQUIDACION": "%d-%m-%Y",  # p. ej. 17-11-2026 (día-mes-año)
+}
+
+
+def normalizar_id(valor):
+    """Minúsculas y sin espacios, para comparar IDs."""
+    if pd.isna(valor):
+        return ""
+    return str(valor).strip().lower()
 
 def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
 
@@ -50,6 +78,18 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
 
     filas_restantes = len(df_payhawk)
 
+    # Cada gasto son dos líneas (1 y 2). Si la limpieza ha quitado una de las dos,
+    # los asientos quedarían descuadrados y la numeración de documentos se desplazaría.
+    if 'NUM LINEA' in df_payhawk.columns and filas_restantes > 0:
+        lineas = df_payhawk['NUM LINEA'].astype(str).str.replace(r'\.0$', '', regex=True).tolist()
+        patron_esperado = ['1', '2'] * (len(lineas) // 2) + ['1'] * (len(lineas) % 2)
+        if lineas != patron_esperado:
+            st.warning(
+                f"⚠️ Las líneas no van en parejas 1-2 (líneas 1: {lineas.count('1')}, líneas 2: {lineas.count('2')}). "
+                "Normalmente es porque alguna línea tenía la CUENTA vacía en Payhawk y se ha eliminado. "
+                "Los asientos saldrán descuadrados: revisa la asignación de cuentas en Payhawk antes de cargar en Prinex."
+            )
+
     st.info(f"Filas eliminadas por CUENTA vacía: {num_cuenta_vacia}")
     st.info(f"Filas eliminadas por CODIGO SOCIEDAD, EJERCICIO y DIARIO vacíos: {num_todas_vacias}")
     st.info(f"Filas restantes después de limpieza inicial: {filas_restantes}")
@@ -61,6 +101,13 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
 
     if 'CODIGO SOCIEDAD' not in df_payhawk.columns:
         raise ValueError("El archivo PAYHAWK no es correcto. No se encontró la columna 'CODIGO SOCIEDAD'.")
+
+    if empresa == EMPRESA_FUNDACIO and COLUMNA_PERSONA not in df_payhawk.columns:
+        raise ValueError(
+            f"Para {EMPRESA_FUNDACIO} el archivo de Payhawk debe tener la columna '{COLUMNA_PERSONA}' "
+            f"con el ID de la persona, para asignar {CENTRO_COSTE_FUNDACIO_EXCEPCION} a "
+            f"{', '.join(PERSONAS_EXCEPCION_FUNDACIO.values())}. Añádela al final de la plantilla de exportación de Payhawk."
+        )
     
     st.write("✅ Archivo validado correctamente.")
 
@@ -69,18 +116,28 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
     # -------------------------
     st.write("2. Procesando y enriqueciendo datos de PAYHAWK...")
 
-    # --- CORRECCIÓN FECHAS (dd/mm/yyyy con dayfirst=True) ---
-    for fecha_col in ['FECHA ASIENTO', 'FECHA LIQUIDACION']:
+    # --- CORRECCIÓN FECHAS ---
+    # Payhawk exporta cada fecha con un formato distinto. Se indica el formato exacto
+    # para que pandas no tenga que adivinarlo (podría intercambiar día y mes).
+    for fecha_col, formato in FORMATOS_FECHA_PAYHAWK.items():
         if fecha_col in df_payhawk.columns:
 
             fechas = pd.to_datetime(
                 df_payhawk[fecha_col],
                 errors='coerce',
-                dayfirst=True  # IMPORTANTE → interpreta dd-mm-yyyy correctamente
+                format=formato
             )
 
-            # fallback por si algún valor no convierte
-            fallback = df_payhawk[fecha_col].astype(str)
+            # avisar de las fechas que no tienen el formato esperado
+            no_convertidas = fechas.isna() & df_payhawk[fecha_col].notna()
+            if no_convertidas.any():
+                st.warning(
+                    f"{no_convertidas.sum()} valores de '{fecha_col}' no tienen el formato esperado "
+                    f"({formato}) y se dejan tal cual. Revísalos antes de cargar en Prinex."
+                )
+
+            # fallback por si algún valor no convierte (las celdas vacías quedan vacías, no "nan")
+            fallback = df_payhawk[fecha_col].astype(str).where(df_payhawk[fecha_col].notna(), '')
 
             # convertir SIEMPRE a dd/mm/yyyy
             df_payhawk[fecha_col] = fechas.dt.strftime('%d/%m/%Y')
@@ -90,7 +147,11 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
     if 'CUENTA' in df_payhawk.columns:
         split_data = df_payhawk['CUENTA'].astype(str).str.split('-', n=1, expand=True)
         df_payhawk['CUENTA'] = split_data[0]
-        subcuenta_data = split_data[1].fillna('')
+        # si ninguna cuenta lleva guion (p. ej. "57200000500"), no hay subcuenta
+        if 1 in split_data.columns:
+            subcuenta_data = split_data[1].fillna('')
+        else:
+            subcuenta_data = pd.Series('', index=split_data.index)
         if 'SUBCUENTA' in df_payhawk.columns:
             df_payhawk['SUBCUENTA'] = subcuenta_data
         else:
@@ -105,6 +166,15 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
 
     columna_g_nombre = df_payhawk.columns[6]
     df_payhawk[columna_g_nombre] = df_payhawk[columna_g_nombre].astype(str).str.split('-', n=1, expand=True)[0]
+
+    # Fundació → cuenta y subcuenta fijas según el signo (Debe / Haber)
+    if empresa == EMPRESA_FUNDACIO and 'SIGNO' in df_payhawk.columns:
+        signo = df_payhawk['SIGNO'].astype(str).str.strip().str.upper()
+        for valor_signo, (cuenta, subcuenta) in CUENTAS_FUNDACIO.items():
+            filas = signo == valor_signo
+            df_payhawk.loc[filas, 'CUENTA'] = cuenta
+            df_payhawk.loc[filas, 'SUBCUENTA'] = subcuenta
+            st.info(f"Empresa {EMPRESA_FUNDACIO}: {filas.sum()} líneas con SIGNO {valor_signo} → CUENTA {cuenta}, SUBCUENTA {subcuenta}.")
 
     st.write("✅ Procesamiento completado.")
 
@@ -185,6 +255,21 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
         if empresa == EMPRESA_SUPPORT:
             df_cc.loc[~es_linea_2, 'CENTRO DE COSTE'] = CENTRO_COSTE_SUPPORT
             st.info(f"Empresa {EMPRESA_SUPPORT}: CENTRO DE COSTE = {CENTRO_COSTE_SUPPORT} en {(~es_linea_2).sum()} filas.")
+
+        # Fundació → línea 1 lleva DESP16, salvo las personas de la lista, que llevan DESP22
+        elif empresa == EMPRESA_FUNDACIO:
+            excepciones = {normalizar_id(i) for i in PERSONAS_EXCEPCION_FUNDACIO}
+            es_excepcion = pd.Series(
+                [normalizar_id(i) in excepciones for i in df_payhawk[COLUMNA_PERSONA]],
+                index=df_cc.index,
+            )
+            df_cc.loc[~es_linea_2, 'CENTRO DE COSTE'] = CENTRO_COSTE_FUNDACIO
+            df_cc.loc[~es_linea_2 & es_excepcion, 'CENTRO DE COSTE'] = CENTRO_COSTE_FUNDACIO_EXCEPCION
+            num_excepcion = (~es_linea_2 & es_excepcion).sum()
+            st.info(
+                f"Empresa {EMPRESA_FUNDACIO}: CENTRO DE COSTE = {CENTRO_COSTE_FUNDACIO} en "
+                f"{(~es_linea_2).sum() - num_excepcion} filas y {CENTRO_COSTE_FUNDACIO_EXCEPCION} en {num_excepcion} filas."
+            )
 
         df_cc.loc[es_linea_2, 'CENTRO DE COSTE'] = CENTRO_COSTE_CONTRAPARTIDA
 
