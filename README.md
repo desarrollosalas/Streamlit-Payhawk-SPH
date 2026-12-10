@@ -21,6 +21,13 @@ La aplicación se usa para tres empresas del grupo, que tratan el centro de cost
 | **Salas Support** | Siempre `DESP11`, en **todas** las líneas 1, aunque Payhawk lo traiga vacío o con otro valor. | `SP999` |
 | **Fundació Privada Nou Lloc** | `DESP16` en **todas** las líneas 1, **excepto** los gastos de *Jordi Purra Clara* y *Lydia Granados Gómez*, que llevan `DESP22`. La persona se identifica por su ID de Payhawk, que se lee de la columna `ID EMPLEADO` del Excel. | `SP999` |
 
+> **Cuentas fijas en Fundació:** en la plantilla de diario, Fundació lleva siempre estas cuentas según el signo, exporte lo que exporte Payhawk:
+>
+> | Signo | CUENTA | SUBCUENTA |
+> |---|---|---|
+> | `D` (Debe) | `6292` | `0000100` |
+> | `H` (Haber) | `5720` | `0000500` |
+
 > **Requisito para Fundació:** la plantilla de exportación de Payhawk de Fundació debe incluir una columna `ID EMPLEADO` con el ID de la persona del gasto. Tiene que ir **al final**, después de las columnas actuales, porque la aplicación lee las primeras columnas por posición. El ID se compara sin distinguir mayúsculas ni espacios.
 
 ### Alcance: solución temporal
@@ -57,6 +64,7 @@ Toda la lógica está en la función `procesar_datos()` de [app.py](app.py).
 
   Si algún valor no tiene el formato esperado, se deja tal cual y la app muestra un aviso para revisarlo. Si Payhawk cambia el formato de exportación, hay que actualizar `FORMATOS_FECHA_PAYHAWK`.
 - **Cuenta / subcuenta**: `CUENTA` viene como `6290-001`. Se separa en `CUENTA = 6290` y `SUBCUENTA = 001`. Si la cuenta no lleva guion (p. ej. `57200000500`, como en Fundació), se deja entera en `CUENTA` y `SUBCUENTA` queda vacía.
+- **Cuentas fijas (solo Fundació)**: según el `SIGNO`, `D` pasa a `6292` / `0000100` y `H` a `5720` / `0000500` (constante `CUENTAS_FUNDACIO`).
 - **Comprobación de parejas**: si después de la limpieza las líneas no van en parejas 1-2, la app avisa, porque los asientos quedarían descuadrados.
 - **Número de documento**: se numera de dos en dos (1, 1, 2, 2, 3, 3…), porque cada gasto son dos líneas.
 
@@ -94,6 +102,10 @@ PERSONAS_EXCEPCION_FUNDACIO = {                 # ID de Payhawk → nombre (solo
     "53843822-30f1-7044-f920-1de6f1c5cb1d": "Lydia Granados Gómez",
 }
 COLUMNA_PERSONA = "ID EMPLEADO"                 # Columna de Payhawk con el ID de la persona
+CUENTAS_FUNDACIO = {                            # Fundació: (CUENTA, SUBCUENTA) según el signo
+    "D": ("6292", "0000100"),                   # Debe
+    "H": ("5720", "0000500"),                   # Haber
+}
 CENTRO_COSTE_CONTRAPARTIDA = "SP999"            # Línea 2 (todas las empresas)
 ```
 

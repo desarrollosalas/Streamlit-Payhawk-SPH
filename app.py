@@ -31,6 +31,12 @@ PERSONAS_EXCEPCION_FUNDACIO = {
 COLUMNA_PERSONA = "ID EMPLEADO"   # Columna del Excel de Payhawk con el ID de la persona
 CENTRO_COSTE_CONTRAPARTIDA = "SP999"  # Línea 2 de cada documento (todas las empresas)
 
+# CUENTAS FIJAS DE FUNDACIÓ SEGÚN EL SIGNO: (CUENTA, SUBCUENTA)
+CUENTAS_FUNDACIO = {
+    "D": ("6292", "0000100"),  # Debe
+    "H": ("5720", "0000500"),  # Haber
+}
+
 # FORMATO DE LAS FECHAS EN EL EXCEL DE PAYHAWK
 FORMATOS_FECHA_PAYHAWK = {
     "FECHA ASIENTO": "%m/%d/%Y",      # p. ej. 11/16/2026 (mes/día/año)
@@ -160,6 +166,15 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
 
     columna_g_nombre = df_payhawk.columns[6]
     df_payhawk[columna_g_nombre] = df_payhawk[columna_g_nombre].astype(str).str.split('-', n=1, expand=True)[0]
+
+    # Fundació → cuenta y subcuenta fijas según el signo (Debe / Haber)
+    if empresa == EMPRESA_FUNDACIO and 'SIGNO' in df_payhawk.columns:
+        signo = df_payhawk['SIGNO'].astype(str).str.strip().str.upper()
+        for valor_signo, (cuenta, subcuenta) in CUENTAS_FUNDACIO.items():
+            filas = signo == valor_signo
+            df_payhawk.loc[filas, 'CUENTA'] = cuenta
+            df_payhawk.loc[filas, 'SUBCUENTA'] = subcuenta
+            st.info(f"Empresa {EMPRESA_FUNDACIO}: {filas.sum()} líneas con SIGNO {valor_signo} → CUENTA {cuenta}, SUBCUENTA {subcuenta}.")
 
     st.write("✅ Procesamiento completado.")
 
