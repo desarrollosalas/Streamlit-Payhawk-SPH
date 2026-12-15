@@ -44,6 +44,16 @@ FORMATOS_FECHA_PAYHAWK = {
 }
 
 
+def formatear_importe(valor):
+    """Importe con coma decimal y dos decimales (16.68 → "16,68"), como lo lee Prinex.
+    Sin separador de miles: Prinex tomaría el punto como miles. Los textos se dejan tal cual."""
+    if pd.isna(valor):
+        return ""
+    if isinstance(valor, (int, float, np.integer, np.floating)) and not isinstance(valor, bool):
+        return f"{valor:.2f}".replace(".", ",")
+    return str(valor)
+
+
 def normalizar_id(valor):
     """Minúsculas y sin espacios, para comparar IDs."""
     if pd.isna(valor):
@@ -206,6 +216,10 @@ def procesar_datos(df_payhawk, df_prinex, empresa=EMPRESA_PLUSHABIT):
             df_prinex_final[col] = df_prinex_final[col].apply(
                 lambda x: str(int(x)) if pd.notnull(x) and str(x).replace('.0','').isdigit() else str(x)
             )
+
+    # IMPORTE con coma decimal: Prinex interpreta el punto como separador de miles
+    if 'IMPORTE' in df_prinex_final.columns:
+        df_prinex_final['IMPORTE'] = df_prinex_final['IMPORTE'].apply(formatear_importe)
 
     st.write("✅ Plantilla PRINEX generada.")
 

@@ -73,6 +73,7 @@ Toda la lógica está en la función `procesar_datos()` de [app.py](app.py).
 - `FECHA ASIENTO` se sustituye por `FECHA LIQUIDACION`.
 - `FECHA VALOR` se deja vacía.
 - Los códigos numéricos (`CODIGO SOCIEDAD`, `EJERCICIO`, `DIARIO`, `NUM LINEA`) se guardan como texto sin decimales (`1`, no `1.0`).
+- `IMPORTE` se escribe con **coma decimal**, dos decimales y sin separador de miles (`16.68` → `16,68`, `1234.5` → `1234,50`), porque Prinex interpreta el punto como separador de miles. Esto aplica a las dos plantillas y a todas las empresas. Si Payhawk exporta el importe como texto (p. ej. `16,68`), se deja tal cual.
 
 ### 4. Plantilla de centro de coste
 - Columnas: `CODIGO SOCIEDAD`, `EJERCICIO`, `CODIGO DIARIO`, `NUMERO DOCUMENTO`, `NÚMERO LINEA`, `CENTRO DE COSTE`, `IMPORTE`, `MONEDA`.
@@ -150,4 +151,5 @@ El repositorio incluye [.devcontainer/devcontainer.json](.devcontainer/devcontai
 | Todas las líneas 1 de Fundació salen `DESP16`, también las de Jordi o Lydia | La columna `ID EMPLEADO` trae otro identificador (p. ej. el ID externo en lugar del ID de Payhawk) o está vacía. | Comprueba en el Excel que los IDs coinciden con los de `PERSONAS_EXCEPCION_FUNDACIO`. |
 | `⚠️ Las líneas no van en parejas 1-2…` | Alguna línea venía con la `CUENTA` vacía desde Payhawk y se ha eliminado en la limpieza, así que el asiento queda descuadrado. | Revisa en Payhawk que todos los tipos de gasto de esa empresa tengan cuenta asignada y vuelve a exportar. |
 | `<n> valores de 'FECHA …' no tienen el formato esperado…` | Payhawk ha exportado esa fecha con otro formato. | Revisa esas fechas o actualiza `FORMATOS_FECHA_PAYHAWK`. |
+| Prinex carga importes multiplicados (p. ej. `16.68` como `1668`) | El CSV se generó con una versión anterior que escribía el importe con punto decimal. | Vuelve a generar las plantillas: ahora `IMPORTE` sale con coma (`16,68`). |
 | `nan` en `CODIGO SOCIEDAD` del CSV | Esa columna viene vacía en el Excel de Payhawk. | Revisa la configuración de la exportación en Payhawk. |
